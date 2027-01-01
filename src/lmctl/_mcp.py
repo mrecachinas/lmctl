@@ -90,30 +90,21 @@ def is_loopback_host(host: str) -> bool:
         return False
 
 
-def create_mcp_server(
-    args: argparse.Namespace, config: McpServerConfig | None = None
-) -> Any:
-    """Create the FastMCP server with lmctl tools registered."""
+def create_mcp_server(args: argparse.Namespace) -> Any:
+    """Create the MCP server with lmctl tools registered."""
     try:
-        from mcp.server.fastmcp import FastMCP
+        from mcp.server.mcpserver import MCPServer
     except ImportError as exc:
         raise CliError(
             "MCP support requires the `mcp` package to be installed"
         ) from exc
 
-    resolved_config = config or parse_mcp_url(
-        args.url,
-        allow_remote=getattr(args, "allow_remote", False),
-    )
-    server = FastMCP(
+    server = MCPServer(
         APP_NAME,
         instructions=(
             "Control La Marzocco Home machines. Omit serial to use the lmctl "
             "configured default machine."
         ),
-        host=resolved_config.host,
-        port=resolved_config.port,
-        streamable_http_path=resolved_config.path,
     )
 
     @server.tool(
@@ -297,7 +288,7 @@ def run_mcp_server(args: argparse.Namespace) -> None:
         allow_remote=getattr(args, "allow_remote", False),
     )
     logging.basicConfig(stream=sys.stderr, level=logging.INFO)
-    server = create_mcp_server(args, config)
+    server = create_mcp_server(args)
 
     if config.transport == "streamable-http":
         if not is_loopback_host(config.host):
@@ -307,8 +298,14 @@ def run_mcp_server(args: argparse.Namespace) -> None:
                 file=sys.stderr,
             )
         print(f"lmctl: MCP server listening on {config.endpoint}", file=sys.stderr)
-
-    server.run(transport=config.transport)
+        server.run(
+            transport="streamable-http",
+            host=config.host,
+            port=config.port,
+            streamable_http_path=config.path,
+        )
+    else:
+        server.run(transport="stdio")
 
 
 async def call_mcp_tool(callback: Callable[[], Awaitable[Any]]) -> Any:
